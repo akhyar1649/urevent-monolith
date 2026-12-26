@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: urevent-postgres
+    environment:
+      POSTGRES_USER: urevent
+      POSTGRES_PASSWORD: urevent
+      POSTGRES_DB: urevent
+    ports:
+      - "5432:5432"
+    volumes:
+      - urevent-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U urevent -d urevent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: urevent-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - urevent-redis-data:/data
+    command: redis-server --appendonly yes
+
+volumes:
+  urevent-postgres-data:
+  urevent-redis-data:

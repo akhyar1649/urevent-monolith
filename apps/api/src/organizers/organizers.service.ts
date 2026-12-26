@@ -1,0 +1,14 @@
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { PrismaService } from "../prisma/prisma.service";
+import type { AuthenticatedUser } from "../common/types/authenticated-request";
+import type { UpdateOrganizerDto, UpsertOrganizerDto } from "./dto/upsert-organizer.dto";
+
+@Injectable()
+export class OrganizersService {
+  constructor(private readonly prisma: PrismaService) {}
+  async publicProfile(slug: string) { const profile = await this.prisma.organizerProfile.findUnique({ where: { slug }, include: { events: { where: { status: { in: ["PUBLISHED", "ONGOING"] } }, include: { ticketTypes: true }, orderBy: { startDate: "asc" } } } }); if (!profile || profile.status === "SUSPENDED") throw new NotFoundException("Organizer not found"); return { id: profile.id, name: profile.name, slug: profile.slug, description: profile.description, logoKey: profile.logoKey, contactEmail: profile.contactEmail, status: profile.status, events: profile.events.map((event) => ({ ...event, banner: event.bannerKey, organizerName: profile.name, attendees: 0, tags: Array.isArray(event.tags) ? event.tags : [], tickets: event.ticketTypes.map((ticket) => ({ ...ticket, price: Number(ticket.price), available: ticket.quantity - ticket.sold - ticket.reserved })) })) }; }
+  async current(user: AuthenticatedUser) { const profile = await this.prisma.organizerProfile.findUnique({ where: { userId: user.id }, include: { _count: { select: { events: true } } } }); if (!profile) throw new NotFoundException("Organizer profile not found"); return profile; }
+  async upsert(user: AuthenticatedUser, dto: UpsertOrganizerDto) { const existingSlug = await this.prisma.organizerProfile.findFirst({ where: { slug: dto.slug, NOT: { userId: user.id } } }); if (existingSlug) throw new ConflictException("Organizer slug is already in use"); return this.prisma.$transaction(async (tx) => { await tx.user.update({ where: { id: user.id }, data: { role: "ORGANIZER" } }); return tx.organizerProfile.upsert({ where: { userId: user.id }, update: { name: dto.name, slug: dto.slug, description: dto.description ?? "", logoKey: dto.logoKey, contactEmail: dto.contactEmail, socialLinks: dto.socialLinks as Prisma.InputJsonValue | undefined }, create: { userId: user.id, name: dto.name, slug: dto.slug, description: dto.description ?? "", logoKey: dto.logoKey, contactEmail: dto.contactEmail, socialLinks: dto.socialLinks as Prisma.InputJsonValue | undefined } }); }); }
+  async update(user: AuthenticatedUser, dto: UpdateOrganizerDto) { const profile = await this.prisma.organizerProfile.findUnique({ where: { userId: user.id } }); if (!profile) throw new ForbiddenException("Create organizer profile first"); return this.prisma.organizerProfile.update({ where: { userId: user.id }, data: { ...dto, socialLinks: dto.socialLinks as Prisma.InputJsonValue | undefined } }); }
+}
